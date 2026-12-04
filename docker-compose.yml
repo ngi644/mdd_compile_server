@@ -1,4 +1,8 @@
-version: '3.9'
+# DB の接続情報は .env から読み込む（.env.example を参照）。.env はリポジトリに入れない。
+x-db-env: &db-env
+  POSTGRES_USER: ${POSTGRES_USER:-user}
+  POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?.env に POSTGRES_PASSWORD を設定してください}
+  POSTGRES_DB: ${POSTGRES_DB:-compile_results}
 
 services:
   db-init:
@@ -7,14 +11,12 @@ services:
     depends_on:
       - db
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: compile_results
-      PGPASSWORD: password
+      <<: *db-env
+      PGPASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - ./init_db/init.sql:/docker-entrypoint-initdb.d/init.sql
       - ./init_db/wait-for-it.sh:/wait-for-it.sh
-    command: ["/bin/bash", "-c", "chmod +x /wait-for-it.sh && /wait-for-it.sh db:5432 -t 60 && psql -h db -U user -d compile_results -f /docker-entrypoint-initdb.d/init.sql"]
+    command: ["/bin/bash", "-c", "chmod +x /wait-for-it.sh && /wait-for-it.sh db:5432 -t 60 && psql -h db -U $$POSTGRES_USER -d $$POSTGRES_DB -f /docker-entrypoint-initdb.d/init.sql"]
 
   api_server:
     restart: always
@@ -23,8 +25,11 @@ services:
       dockerfile: ./api_server/Dockerfile
     command: gunicorn -w 4 -k uvicorn.workers.UvicornWorker main:app --bind 0.0.0.0:8000
     #command: uvicorn main:app --host 0.0.0.0 --port 8000
+    # nginx から転送を受けるだけなので、サーバーの外からは接続できないようにする
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
+    environment:
+      <<: *db-env
     depends_on:
       - db
       - redis
@@ -36,6 +41,8 @@ services:
       context: ./
       dockerfile: ./compile_worker/Dockerfile
     command: celery -A task worker --pool=prefork --loglevel=info -c 16 # -c 2 means 2 concurrent tasks
+    environment:
+      <<: *db-env
     depends_on:
       - db
       - redis
@@ -63,18 +70,18 @@ services:
   redis:
     image: "redis:latest"
     restart: always
-    ports:
-      - "6379:6379"
+    # ワーカーと API サーバーは Docker の内部ネットワークで接続するので、ポートは公開しない。
+    # Redis には認証がないため、公開すると外部からコンパイルの依頼を差し込まれるおそれがある。
 
   db:
     # 既存のデータボリュームは PostgreSQL 15 で初期化されているため 15 に固定する
     # (16 以上にする場合は pg_dump / pg_restore によるデータ移行が必要)
     image: "postgres:15-bookworm"
     restart: always
+    # POSTGRES_PASSWORD はデータボリュームを初めて作るときだけ使われる。
+    # 既存の DB のパスワードを変えるときは docs/operations.md の手順に従う。
     environment:
-      POSTGRES_USER: user
-      POSTGRES_PASSWORD: password
-      POSTGRES_DB: compile_results
+      <<: *db-env
     volumes:
       - postgres_data:/var/lib/postgresql/data
 
