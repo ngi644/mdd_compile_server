@@ -4,6 +4,8 @@ from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
+from fastapi.openapi.utils import get_openapi
 from typing import Optional
 from sqlalchemy.orm import Session
 from shared.database import SessionLocal, engine
@@ -21,7 +23,8 @@ models.Base.metadata.create_all(bind=engine)
 templates = Jinja2Templates(directory="templates")
 
 
-app = FastAPI()
+# API ドキュメント（/docs、/redoc、/openapi.json）は、下で Basic 認証を付けて定義し直す
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # CORS設定
@@ -35,24 +38,41 @@ app.add_middleware(
 )
 
 
-# 一覧 API は全員の user_id と結果の URL を返すので、Basic 認証で保護する。
+# 一覧 API（全員の user_id と結果の URL を返す）と API ドキュメントは、Basic 認証で保護する。
 # ユーザー名とパスワードは .env の LIST_API_USER と LIST_API_PASSWORD で設定する。
-# パスワードが設定されていなければ、一覧 API は使えない。
+# パスワードが設定されていなければ、どちらも使えない。
 LIST_API_USER = os.environ.get("LIST_API_USER", "admin")
 LIST_API_PASSWORD = os.environ.get("LIST_API_PASSWORD", "")
 list_api_security = HTTPBasic(realm="MDD compile server")
 
 
 def require_list_api_auth(credentials: HTTPBasicCredentials = Depends(list_api_security)):
-    """ 一覧 API の Basic 認証を確認する
+    """ 一覧 API と API ドキュメントの Basic 認証を確認する
     """
     if not LIST_API_PASSWORD:
-        raise HTTPException(status_code=503, detail="一覧 API は無効です（LIST_API_PASSWORD が設定されていません）")
+        raise HTTPException(status_code=503, detail="一覧 API と API ドキュメントは無効です（LIST_API_PASSWORD が設定されていません）")
     user_ok = secrets.compare_digest(credentials.username.encode("utf-8"), LIST_API_USER.encode("utf-8"))
     password_ok = secrets.compare_digest(credentials.password.encode("utf-8"), LIST_API_PASSWORD.encode("utf-8"))
     if not (user_ok and password_ok):
         raise HTTPException(status_code=401, detail="ユーザー名またはパスワードが違います",
                             headers={"WWW-Authenticate": 'Basic realm="MDD compile server"'})
+
+
+@app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_list_api_auth)])
+async def openapi_json():
+    if app.openapi_schema is None:
+        app.openapi_schema = get_openapi(title=app.title, version=app.version, routes=app.routes)
+    return JSONResponse(app.openapi_schema)
+
+
+@app.get("/docs", include_in_schema=False, dependencies=[Depends(require_list_api_auth)])
+async def swagger_ui():
+    return get_swagger_ui_html(openapi_url="/openapi.json", title=f"{app.title} - Swagger UI")
+
+
+@app.get("/redoc", include_in_schema=False, dependencies=[Depends(require_list_api_auth)])
+async def redoc():
+    return get_redoc_html(openapi_url="/openapi.json", title=f"{app.title} - ReDoc")
 
 
 def get_db():

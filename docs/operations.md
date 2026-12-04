@@ -124,9 +124,9 @@ docker compose up -d
 - DB のコンテナの中からの接続にはパスワードが要らないので、3 の手順は古いパスワードがわからなくても実行できる。
 - **3 のあとは、必ず 4 まで実行すること。** 3 だけで止まると、API とワーカーは古いパスワードのままなので、コンパイルができなくなる。
 
-## 5.1 一覧 API のパスワードを変える
+## 5.1 一覧 API と API ドキュメントのパスワードを変える
 
-一覧 API（`/api/compile/list`、`/api/compile/list/range/...`）は Basic 認証で保護している。ユーザー名とパスワードは `.env` の `LIST_API_USER` と `LIST_API_PASSWORD` で決まる。
+一覧 API（`/api/compile/list`、`/api/compile/list/range/...`）と API ドキュメント（`/docs`、`/redoc`、`/openapi.json`）は Basic 認証で保護している。ユーザー名とパスワードは `.env` の `LIST_API_USER` と `LIST_API_PASSWORD` で決まる。
 
 ```
 sed -i "s/^LIST_API_PASSWORD=.*/LIST_API_PASSWORD=$(openssl rand -hex 24)/" .env
@@ -134,7 +134,7 @@ docker compose up -d api_server
 grep '^LIST_API_PASSWORD=' .env     # 新しいパスワードを確認する
 ```
 
-- `LIST_API_PASSWORD` が空のときは、一覧 API は使えない（503 を返す）。
+- `LIST_API_PASSWORD` が空のときは、一覧 API と API ドキュメントは使えない（503 を返す）。
 - `.env` に `LIST_API_PASSWORD` の行がなければ、先に `LIST_API_PASSWORD=` の行を追加する。
 - パスワードは、使う人にだけ別の方法で伝える。
 
