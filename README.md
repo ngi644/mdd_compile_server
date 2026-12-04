@@ -55,6 +55,9 @@ $ docker compose up -d
 FastAPIを用いてAPIを実装しています。`http://localhost:8000/docs`にアクセスすることで，APIの仕様を確認することができます。
 docsページでは，APIの実行も行うことができます。
 
+API ドキュメント（`/docs`、`/redoc`、`/openapi.json`）は，一覧 API と同じ Basic 認証で保護しています（`.env` の `LIST_API_USER` と `LIST_API_PASSWORD`）。
+`LIST_API_PASSWORD` が空のときは表示できません。
+
 ### コンパイルの要求
 
 `/api/compile/{target}`にPOSTリクエストを送信することで，コンパイルを要求することができます。
