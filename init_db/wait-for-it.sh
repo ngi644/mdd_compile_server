@@ -35,7 +35,8 @@ fi
 echo "Waiting for $host:$port... "
 
 i=0
-until nc -z -w 1 $host $port; do
+# nc は postgres イメージに含まれないため bash の /dev/tcp で疎通確認する
+until (exec 3<>"/dev/tcp/$host/$port") 2>/dev/null; do
     i=$((i+1))
     if [[ $i -ge $TIMEOUT ]]; then
         echo "timeout"

@@ -2,7 +2,7 @@ version: '3.9'
 
 services:
   db-init:
-    image: postgres:latest
+    image: postgres:15-bookworm
     container_name: db-init
     depends_on:
       - db
@@ -10,6 +10,7 @@ services:
       POSTGRES_USER: user
       POSTGRES_PASSWORD: password
       POSTGRES_DB: compile_results
+      PGPASSWORD: password
     volumes:
       - ./init_db/init.sql:/docker-entrypoint-initdb.d/init.sql
       - ./init_db/wait-for-it.sh:/wait-for-it.sh
@@ -66,7 +67,9 @@ services:
       - "6379:6379"
 
   db:
-    image: "postgres:16"
+    # 既存のデータボリュームは PostgreSQL 15 で初期化されているため 15 に固定する
+    # (16 以上にする場合は pg_dump / pg_restore によるデータ移行が必要)
+    image: "postgres:15-bookworm"
     restart: always
     environment:
       POSTGRES_USER: user
