@@ -6,6 +6,8 @@
 
 以下のコマンドは、どれもサーバー上のリポジトリのディレクトリで実行する。
 
+`docker compose exec -T` は標準入力を読み込む。複数行をまとめて貼り付けたりスクリプトにしたりすると、後ろの行が `exec` に読み込まれて実行されないことがある。そのため、入力を渡さない `exec` には `</dev/null` を付けている。
+
 ## 1. 構成
 
 ```
@@ -106,20 +108,21 @@ docker compose up -d
 # 1. API とワーカーのイメージを先に作っておく（必要な場合だけ。止まる時間を短くするため）
 docker compose build api_server compile_worker
 
-# 2. 新しいパスワードを作り、DB のユーザーのパスワードを変える
+# 2. 新しいパスワードを作り、先に .env に書いておく（途中で止まっても値が残るように）
 NEW=$(openssl rand -hex 24)
-docker compose exec -T -e NEWPW="$NEW" db sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "ALTER USER \"$POSTGRES_USER\" PASSWORD '"'"'$NEWPW'"'"'"'
-
-# 3. .env の POSTGRES_PASSWORD を新しい値に書き換える
 sed -i "s/^POSTGRES_PASSWORD=.*/POSTGRES_PASSWORD=$NEW/" .env
+
+# 3. DB のユーザーのパスワードを変える
+docker compose exec -T -e NEWPW="$NEW" db sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -c "ALTER USER \"$POSTGRES_USER\" PASSWORD '"'"'$NEWPW'"'"'"' </dev/null
 
 # 4. 新しいパスワードでサービスを起動し直す
 docker compose up -d
 ```
 
-- 2 から 4 の間（数十秒）は、API とワーカーが DB に接続できない。授業のない時間帯に行う。
-- DB のコンテナの中からの接続にはパスワードが要らないので、2 の手順は古いパスワードがわからなくても実行できる。
+- 3 から 4 の間は、API とワーカーが DB に接続できない。続けて実行すれば数十秒で済む。授業のない時間帯に行う。
+- DB のコンテナの中からの接続にはパスワードが要らないので、3 の手順は古いパスワードがわからなくても実行できる。
+- **3 のあとは、必ず 4 まで実行すること。** 3 だけで止まると、API とワーカーは古いパスワードのままなので、コンパイルができなくなる。
 
 ## 6. 動作の確認
 
@@ -138,7 +141,7 @@ DB にはコンパイル結果（HEX ファイルなど）が入っていて、�
 
 ```
 # バックアップ（圧縮形式）
-docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backup-$(date +%Y%m%d).dump
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' </dev/null > backup-$(date +%Y%m%d).dump
 
 # 復元（既存のデータは上書きされる）
 docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backup-YYYYMMDD.dump
@@ -153,7 +156,7 @@ docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB
 
 ```
 docker compose exec -T db sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM task_results WHERE user_id = '"'"'deploy-check'"'"'"'
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM task_results WHERE user_id = '"'"'deploy-check'"'"'"' </dev/null
 ```
 
 ## 9. VM のサイズとディスク
