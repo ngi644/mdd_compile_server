@@ -3,6 +3,7 @@ from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse, JSO
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from typing import Optional
 from sqlalchemy.orm import Session
 from shared.database import SessionLocal, engine
@@ -12,6 +13,8 @@ import base64
 from io import BytesIO
 from urllib.parse import urljoin
 import zipfile
+import os
+import secrets
 
 models.Base.metadata.create_all(bind=engine)
 
@@ -30,6 +33,26 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+# 一覧 API は全員の user_id と結果の URL を返すので、Basic 認証で保護する。
+# ユーザー名とパスワードは .env の LIST_API_USER と LIST_API_PASSWORD で設定する。
+# パスワードが設定されていなければ、一覧 API は使えない。
+LIST_API_USER = os.environ.get("LIST_API_USER", "admin")
+LIST_API_PASSWORD = os.environ.get("LIST_API_PASSWORD", "")
+list_api_security = HTTPBasic(realm="MDD compile server")
+
+
+def require_list_api_auth(credentials: HTTPBasicCredentials = Depends(list_api_security)):
+    """ 一覧 API の Basic 認証を確認する
+    """
+    if not LIST_API_PASSWORD:
+        raise HTTPException(status_code=503, detail="一覧 API は無効です（LIST_API_PASSWORD が設定されていません）")
+    user_ok = secrets.compare_digest(credentials.username.encode("utf-8"), LIST_API_USER.encode("utf-8"))
+    password_ok = secrets.compare_digest(credentials.password.encode("utf-8"), LIST_API_PASSWORD.encode("utf-8"))
+    if not (user_ok and password_ok):
+        raise HTTPException(status_code=401, detail="ユーザー名またはパスワードが違います",
+                            headers={"WWW-Authenticate": 'Basic realm="MDD compile server"'})
 
 
 def get_db():
@@ -150,7 +173,7 @@ def _get_time_to_compile(modified_at, created_at):
     return (modified_at - created_at).total_seconds()
 
 
-@app.get("/api/compile/list")
+@app.get("/api/compile/list", dependencies=[Depends(require_list_api_auth)])
 async def get_task_list(request: Request, db: Session = Depends(get_db)):
     """
     タスクの一覧を最新から100件取得する
@@ -167,7 +190,7 @@ async def get_task_list(request: Request, db: Session = Depends(get_db)):
     return {"tasks": tasks}
 
 
-@app.get("/api/compile/list/range/{start}/{end}")
+@app.get("/api/compile/list/range/{start}/{end}", dependencies=[Depends(require_list_api_auth)])
 async def get_task_list(request: Request, start:str, end:str ,db: Session = Depends(get_db)):
     """
     タスクの一覧を期間で取得する

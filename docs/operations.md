@@ -40,7 +40,7 @@
    chmod 600 .env
    ```
 
-   `POSTGRES_PASSWORD` に、`openssl rand -hex 24` で作った文字列を設定する。`COMPOSE_PROJECT_NAME` は変えない。
+   `POSTGRES_PASSWORD` と `LIST_API_PASSWORD` に、それぞれ `openssl rand -hex 24` で作った文字列を設定する。`COMPOSE_PROJECT_NAME` は変えない。
 
 3. ビルドして起動する。コンパイル用イメージのビルドには数分〜十数分かかる。
 
@@ -123,6 +123,20 @@ docker compose up -d
 - 3 から 4 の間は、API とワーカーが DB に接続できない。続けて実行すれば数十秒で済む。授業のない時間帯に行う。
 - DB のコンテナの中からの接続にはパスワードが要らないので、3 の手順は古いパスワードがわからなくても実行できる。
 - **3 のあとは、必ず 4 まで実行すること。** 3 だけで止まると、API とワーカーは古いパスワードのままなので、コンパイルができなくなる。
+
+## 5.1 一覧 API のパスワードを変える
+
+一覧 API（`/api/compile/list`、`/api/compile/list/range/...`）は Basic 認証で保護している。ユーザー名とパスワードは `.env` の `LIST_API_USER` と `LIST_API_PASSWORD` で決まる。
+
+```
+sed -i "s/^LIST_API_PASSWORD=.*/LIST_API_PASSWORD=$(openssl rand -hex 24)/" .env
+docker compose up -d api_server
+grep '^LIST_API_PASSWORD=' .env     # 新しいパスワードを確認する
+```
+
+- `LIST_API_PASSWORD` が空のときは、一覧 API は使えない（503 を返す）。
+- `.env` に `LIST_API_PASSWORD` の行がなければ、先に `LIST_API_PASSWORD=` の行を追加する。
+- パスワードは、使う人にだけ別の方法で伝える。
 
 ## 6. 動作の確認
 

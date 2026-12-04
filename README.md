@@ -275,19 +275,26 @@ curl http://localhost:8000/api/compile/{task_id}/manifest.json?board=m5stack-ato
 
 `/api/compile/list`にGETリクエストを送信することで，コンパイルタスクの一覧を最新から100件を取得することができます。
 
+一覧には全員の `user_id` と結果の URL が含まれるので，Basic 認証で保護しています。
+ユーザー名とパスワードは `.env` の `LIST_API_USER` と `LIST_API_PASSWORD` で設定します。
+`LIST_API_PASSWORD` が空のときは，一覧 API は使えません（503 を返します）。
+ブラウザで開くと，ユーザー名とパスワードを聞かれます。
+
 ```bash
 curl -X 'GET' \
   'http://localhost:8000/api/compile/list' \
+  -u 'admin:<パスワード>' \
   -H 'accept: application/json'
 ```
 
 ### 期間指定でのタスク一覧取得
 
-`/api/compile/list/range/{start}/{end}`で期間を指定してタスク一覧を取得できます。日付は`YYYY-MM-DD`形式で指定します。
+`/api/compile/list/range/{start}/{end}`で期間を指定してタスク一覧を取得できます。日付は`YYYY-MM-DD`形式で指定します。上と同じ Basic 認証が必要です。
 
 ```bash
 curl -X 'GET' \
   'http://localhost:8000/api/compile/list/range/2024-01-01/2024-12-31' \
+  -u 'admin:<パスワード>' \
   -H 'accept: application/json'
 ```
 
