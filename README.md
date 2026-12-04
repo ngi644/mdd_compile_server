@@ -10,7 +10,7 @@ MDD コンパイルサーバーは、MDDコンパイラにより生成された�
 
 ## セットアップ，起動
 
-docker-composeを用いてサーバーを起動します。
+Docker Compose を用いてサーバーを起動します。
 
 ### リポジトリのクローン
 
@@ -24,17 +24,31 @@ $ git clone　https://github.com/ngi644/mdd_compile_server.git
 $ cd mdd_compile_server
 ```
 
+### 設定ファイル（.env）の作成
+
+DB のパスワードなどは `.env` に書きます。`.env` はリポジトリに入れません。
+
+```bash
+$ cp .env.example .env
+$ chmod 600 .env
+```
+
+`.env` を開き、`POSTGRES_PASSWORD` に英数字だけの長い文字列を設定します（例: `openssl rand -hex 24` の出力）。
+`.env` がないと、`docker compose` のコマンドはエラーで止まります。
+
 ### サーバーのビルド
 
 ```bash
-$ docker-compose build
+$ docker compose build
 ```
 
 ### サーバーの起動
 
 ```bash
-$ docker-compose up -d
+$ docker compose up -d
 ```
+
+本番での運用（更新の反映、バックアップ、パスワードの変更など）は [docs/operations.md](docs/operations.md) を参照してください。
 
 ## APIの使い方
 
