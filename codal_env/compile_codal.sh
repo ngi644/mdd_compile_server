@@ -18,16 +18,19 @@ if [ -e ./source/__MACOSX ]; then
     rm -r ./source/__MACOSX
 fi
 
-# Clean previous build artifacts (keep library cache, only rebuild user code)
+# ZIP 内のファイルは更新日時が古いことがあるため、取り出したファイルだけ更新日時を現在にする。
+# source/samples など既存のファイルには触れず、イメージ内のビルド済みオブジェクトを再利用する。
+unzip -Z1 "$ZIP_FILE" | grep -v '^__MACOSX/' | while IFS= read -r f; do
+    if [ -f "./source/$f" ]; then
+        touch "./source/$f"
+    fi
+done
+
 rm -f MICROBIT.hex MICROBIT.bin
 
-# Remove only user source object files to force recompilation
-rm -rf build/source/
-rm -rf build/CMakeFiles/MICROBIT.dir/
-
-# Touch source files to ensure they are seen as modified
-find ./source -name "*.cpp" -exec touch {} \;
-find ./source -name "*.h" -exec touch {} \;
+# ファイルの追加・削除を反映するため cmake を実行する。
+# イメージ作成時に codal_extra_definitions.h を安定させてあるので、ライブラリは再ビルドされない。
+cmake . -GNinja > /dev/null
 
 # Compile the source code
 ninja
