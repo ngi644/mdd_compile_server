@@ -178,3 +178,18 @@ docker builder prune -f
 
 - OS（Ubuntu 20.04）と、アプリのコンテナで使っている Python 3.9 は、どちらも標準サポートが終わっている。VM を作り直すときに、Ubuntu 24.04 以降と新しい Python に上げるとよい。
 - M5Stack のコンパイル 1 件あたりの時間（約 6.5 秒）の大半は、PlatformIO 自体の起動とリンクで占められている。もっと速くするなら、コンテナを使い回す方式などを検討する。
+
+## 10. 反映結果（2026-12-04）
+
+- PR #27 の内容で、コンパイル用イメージ（`codal_env`、`platformio_env`）を作り直した。
+- 反映したときに、ワーカー（`compile_worker`）のイメージが 2023 年に作られたままで、`compile_platformio` の処理が入っていないことがわかった。M5Stack の依頼は `unregistered task` としてすべて捨てられていて、**本番では M5Stack の機能が一度も動いていなかった**。ワーカーも作り直して解消した。
+- 公開 URL から依頼して、次のことを確認した。
+
+| 対象 | 結果 | ワーカーでの処理時間 |
+|---|---|---|
+| micro:bit | HEX（845KB） | 1.3 秒 |
+| AtomS3 / AtomS3 Lite / CoreS3 | firmware、bootloader、partitions | 約 8 秒 |
+| Core2 / StickC Plus2 | firmware、bootloader、partitions | 約 8 秒 |
+
+- ワーカーと API サーバーの Python ライブラリは、バージョンを固定していなかった。そのため、作り直すたびに最新版が入っていた。動作を確認したバージョンに固定した（PR #28）。
+- 2023-11 に失敗したタスクのコンテナと、それが参照していた古い CODAL イメージを削除した。
