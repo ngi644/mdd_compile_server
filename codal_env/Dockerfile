@@ -37,7 +37,15 @@ RUN ARCH=$(uname -m) && \
 ENV PATH="/opt/gcc-arm/bin:${PATH}"
 
 # Clone the microbit-v2-samples repository
-RUN git clone --recursive https://github.com/lancaster-university/microbit-v2-samples.git
+# ビルドを再現できるよう、サンプルのコミットと codal-microbit-v2 のバージョンを固定する
+ARG SAMPLES_COMMIT=04b7089d82af24534f3dcd460a9c343850b60b5d
+ARG CODAL_MICROBIT_V2_VERSION=v0.3.5
+RUN git clone https://github.com/lancaster-university/microbit-v2-samples.git && \
+    cd microbit-v2-samples && \
+    git checkout ${SAMPLES_COMMIT} && \
+    git submodule update --init --recursive && \
+    sed -i "s/\"branch\": \"master\"/\"branch\": \"${CODAL_MICROBIT_V2_VERSION}\"/" codal.json && \
+    grep -q "\"branch\": \"${CODAL_MICROBIT_V2_VERSION}\"" codal.json
 
 # Setup the build environment
 WORKDIR /microbit-v2-samples
@@ -46,11 +54,13 @@ WORKDIR /microbit-v2-samples
 COPY compile_codal.sh /microbit-v2-samples/
 
 # Pre compile
+# 1 回目の cmake で作られる build/codal_extra_definitions.h は、2 回目以降の cmake で内容が変わる。
+# そのままだとコンパイルのたびにヘッダーが更新され、ライブラリ全体が再ビルドされてしまうため、
+# cmake を 2 回実行して内容を安定させた状態でビルドしておく。
 RUN mkdir -p build && \
-    cmake . -GNinja && \
-    ninja
-
-RUN rm MICROBIT.hex && rm MICROBIT.bin
+    cmake . -GNinja && ninja && \
+    cmake . -GNinja && ninja && \
+    rm MICROBIT.hex MICROBIT.bin
 
 # Set the entrypoint to the build script
 ENTRYPOINT ["/bin/bash", "-c", "tail -f /dev/null"]

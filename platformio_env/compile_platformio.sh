@@ -11,6 +11,8 @@ fi
 cp "$ZIP_FILE" /tmp/source.zip
 
 # Clean workspace
+# /workspace/.pio（イメージ作成時に事前ビルドしたライブラリとオブジェクト）は残す。
+# `*` はドットで始まる名前に一致しないので .pio は消えない。
 rm -rf /workspace/*
 
 # Copy template to workspace
