@@ -30,6 +30,9 @@ services:
       - "127.0.0.1:8000:8000"
     environment:
       <<: *db-env
+      # 一覧 API（/api/compile/list）の Basic 認証。パスワードが空なら一覧 API は使えない
+      LIST_API_USER: ${LIST_API_USER:-admin}
+      LIST_API_PASSWORD: ${LIST_API_PASSWORD:-}
     depends_on:
       - db
       - redis
