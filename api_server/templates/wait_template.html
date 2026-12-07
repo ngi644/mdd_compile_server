@@ -17,7 +17,8 @@
                 counter = counter === 5 ? 1 : counter + 1;
             }, 600);
 
-            setTimeout("location.reload()", 3000);
+            // 結果ができたらすぐ次の画面に進めるよう、1 秒ごとに確認する
+            setTimeout(() => location.reload(), 1000);
         }
     </script>
 </head>
@@ -28,6 +29,7 @@
             <section class="message">
                 <div class="nes-balloon from-left">
                     <p>現在，サーバーでファイルを生成中です．</p>
+                    <p>みんなが同時にコンパイルしていると，数秒かかることがあります．</p>
                     <p>自動的に再度ダウンロードを試みます．</p>
                     <p>しばらくお待ちください．</p>
                     <p>ファイルのダウンロードが開始されない時は，ページをリロードしてください．</p>        
