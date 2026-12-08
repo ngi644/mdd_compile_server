@@ -25,6 +25,7 @@
 | `redis` | API とワーカーの間で依頼を受け渡す。外部には公開しない |
 | `db` | コンパイル結果を保存する。PostgreSQL 15 |
 | `db-init` | 起動時にテーブルを作る（すでにあれば何もしない） |
+| `monitor` | サーバーの状態（CPU、メモリ、ディスク、コンパイルの混み具合）を 1 秒ごとに CSV に記録する（「12. 授業中の記録」を参照） |
 
 - 外部から接続できるのは、SSH（22）、HTTP（80）、HTTPS（443）だけにする。クラウドのファイアウォール（Azure なら NSG）でも、そのように制限する。
 - Redis と DB は Docker の内部ネットワークだけで使う。`docker-compose.yml` で `ports` を追加しないこと。
@@ -73,6 +74,7 @@ docker compose up -d
 | `compile_worker/` | `compile_worker` |
 | `shared/` | `api_server` と `compile_worker` の両方 |
 | `codal_env/` | `codal_env` |
+| `monitor/` | `monitor` |
 | `platformio_env/` | `platformio_env` |
 | `docker-compose.yml` だけ | なし（`up -d` だけで反映される） |
 | `init_db/` | なし。既存の DB には反映されないので、必要なら手で SQL を実行する |
@@ -173,6 +175,13 @@ docker compose exec -T db sh -c \
   'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM task_results WHERE user_id = '"'"'deploy-check'"'"'"' </dev/null
 ```
 
+テストで書き込みページも開いたときは、書き込みのログ（`flash_logs`）にも記録が残る。上の削除の前に、次のコマンドで消しておく。
+
+```
+docker compose exec -T db sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "DELETE FROM flash_logs WHERE task_id IN (SELECT task_id FROM task_results WHERE user_id = '"'"'deploy-check'"'"')"' </dev/null
+```
+
 ## 9. VM のサイズとディスク
 
 - 20 人がほぼ同時にコンパイルする授業なら、8 vCPU / 16GB で足りる。詳しくは [report-2026-12-04-server-sizing.md](report-2026-12-04-server-sizing.md) を参照。
@@ -203,3 +212,93 @@ docker compose exec -T db sh -c \
 | `db` が起動しない。ログにデータディレクトリの互換性のエラー | PostgreSQL のイメージのバージョンを変えた。`postgres:15-bookworm` に戻す |
 | `codal_` や `platformio_` で始まるコンテナが残っている | コンパイルの途中で異常終了した。`docker rm -f <名前>` で消す |
 | ディスクがいっぱい | 「4. ディスクの容量」の `prune` を実行する |
+
+## 12. 授業中の記録
+
+授業中にコンパイルや書き込みが遅くなったり失敗したりしたときに、後から原因を調べられるよう、次の 2 つを記録している。
+
+| 記録 | 内容 | 場所 |
+|---|---|---|
+| サーバーの状態 | CPU、メモリ、ディスク、コンパイルの混み具合（1 秒ごと） | `logs/metrics/metrics-YYYY-MM-DD.csv` |
+| 書き込みのログ | 学習者がデバイスに書き込んだときの、開始・成功・失敗など | DB の `flash_logs` テーブル |
+
+どちらも利用者を特定できる情報を含みうるので、リポジトリには入れない（`logs/` は `.gitignore` 済み）。
+
+### 12.1 サーバーの状態（`monitor` サービス）
+
+- `monitor` サービスが、ホストの `/proc` と DB・Redis を 1 秒ごとに読み、日本時間の日付ごとの CSV に追記する。
+- 記録は `.env` の `METRICS_RETENTION_DAYS`（既定 90 日）より古いものから自動で消える。1 日 11 時間動かして、1 日あたり約 4MB。
+- 記録するディスクは `.env` の `METRICS_DISK`（既定 `sda`）。`cat /proc/diskstats` で名前を確かめられる。
+
+| 列 | 意味 |
+|---|---|
+| `time` | 記録した時刻（日本時間） |
+| `cpu_user` / `cpu_system` | CPU 使用率（%）。アプリの計算 / OS の処理 |
+| `cpu_iowait` | ディスクの読み書きを待っていた割合（%） |
+| `cpu_steal` | 同じ物理サーバーのほかの VM に CPU を取られた割合（%） |
+| `cpu_idle` | CPU の空き（%） |
+| `procs_running` / `procs_blocked` | 実行中・実行待ちのプロセス数 / ディスクなどの待ちで止まっているプロセス数 |
+| `load1` | 1 分間のロードアベレージ |
+| `mem_used_mb` / `mem_available_mb` | 使用中のメモリ / 使えるメモリ（MB） |
+| `disk_reads_s` / `disk_writes_s` | ディスクの読み書きの回数（1 秒あたり） |
+| `disk_read_kb_s` / `disk_write_kb_s` | ディスクの読み書きの量（KB / 秒） |
+| `disk_util` | ディスクが動いていた時間の割合（%） |
+| `compiling` | 処理中のコンパイルの数 |
+| `queued` | 順番待ちのコンパイルの数（同時に処理できる 16 件を超えた分） |
+
+ある時間帯だけを取り出すには、次のようにする。
+
+```
+awk -F, 'NR == 1 || ($1 >= "YYYY-MM-DD 10:25:00" && $1 < "YYYY-MM-DD 10:27:00")' logs/metrics/metrics-YYYY-MM-DD.csv
+```
+
+コンパイルが遅くなった時間帯の値から、原因の見当をつけられる。
+
+| 様子 | 考えられる原因 |
+|---|---|
+| `cpu_idle` がほぼ 0 | CPU（コア数）が足りない |
+| `cpu_iowait` や `disk_util` が高い | ディスクの読み書きが詰まっている |
+| `cpu_steal` が高い | 同じ物理サーバーのほかの VM の影響（Azure 側） |
+| `queued` が 0 より大きい | 同時に処理できる数（16 件）を超えて順番待ちになっている |
+| どれも余裕がある | Docker の内部の順番待ちなど、ほかの原因 |
+
+コンパイルの段階ごとの時間（コンテナを作る、コンパイルする、片付ける）は、ワーカーのログ（`docker compose logs compile_worker`）に時刻つきで残っている。
+
+### 12.2 書き込みのログ（`flash_logs` テーブル）
+
+書き込みページ（micro:bit は `/webusb`、M5Stack は `/webserial`）のブラウザが、場面ごとに `/api/compile/{task_id}/flash-log` へ記録を送る。
+
+| 場面（`event`） | 意味 |
+|---|---|
+| `page_view` | 書き込みページを開いた（M5Stack は `detail` にボード名） |
+| `unsupported_browser` | ブラウザが WebUSB / WebSerial に対応していない |
+| `download_click` | ファイルのダウンロードを選んだ |
+| `flash_click` → `device_selected` → `flash_start` → `flash_success` | micro:bit：ボタンを押した → デバイスを選んだ → 書き込みを始めた → 終わった |
+| `flash_error` / `flash_cancel` | micro:bit：失敗した（`detail` にエラーの内容） / デバイスの選択をやめた |
+| `install_click` → `install_dialog` → `install_preparing` → `install_erasing` → `install_writing` → `install_finished` | M5Stack：ボタンを押した → 接続して書き込みの画面が開いた → 準備 → 消去 → 書き込み → 終わった |
+| `install_error` / `install_closed` | M5Stack：失敗した（`detail` にエラーの内容） / 書き込みの画面を閉じた |
+
+- `elapsed_ms` は、書き込みページを開いてからの経過時間（ミリ秒）。`created_at` はサーバーが受け取った時刻。
+- 1 つのタスクにつき 200 件までしか記録しない（それ以上は捨てる）。
+- M5Stack の書き込みは、ESP Web Tools の内部の状態を 0.5 秒ごとに見て記録している。ESP Web Tools の版（`webserial_template.html` で 10.5.2 に固定）を上げるときは、記録が取れているかを確かめること。
+
+授業の時間帯の、場面ごとの件数と学習者数を数える例。
+
+```
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT f.event, count(*) AS n, count(DISTINCT t.user_id) AS users
+FROM flash_logs f JOIN task_results t USING (task_id)
+WHERE f.created_at >= 'YYYY-MM-DD 10:00+09' AND f.created_at < 'YYYY-MM-DD 11:00+09'
+GROUP BY f.event ORDER BY n DESC;
+SQL
+```
+
+失敗の内容を多い順に並べる例。
+
+```
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL'
+SELECT event, detail, count(*) FROM flash_logs
+WHERE event IN ('flash_error', 'install_error') AND created_at >= now() - interval '1 day'
+GROUP BY event, detail ORDER BY count(*) DESC;
+SQL
+```

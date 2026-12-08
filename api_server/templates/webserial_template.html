@@ -6,7 +6,8 @@
     <link href="https://fonts.googleapis.com/css?family=Press+Start+2P" rel="stylesheet">
     <link href="https://unpkg.com/nes.css@2.3.0/css/nes.min.css" rel="stylesheet" />
     <link href="/static/styles.css" rel="stylesheet" />
-    <script type="module" src="https://unpkg.com/esp-web-tools@10/dist/web/install-button.js?module"></script>
+    <!-- 書き込みの記録で ESP Web Tools の内部の状態を見ているため、版を固定する -->
+    <script type="module" src="https://unpkg.com/esp-web-tools@10.5.2/dist/web/install-button.js?module"></script>
     <style>
         .install-container {
             margin: 20px 0;
@@ -62,8 +63,71 @@
 
         <div class="manual-download">
             <p>手動でダウンロードする場合:</p>
-            <a href="{{ data.file_url }}" class="nes-btn">firmware.bin をダウンロード</a>
+            <a href="{{ data.file_url }}" class="nes-btn" id="download-link">firmware.bin をダウンロード</a>
         </div>
     </div>
+
+    <script>
+        // 書き込みの場面をサーバーに記録する（失敗しても書き込みには影響させない）
+        (function () {
+            function logFlash(event, detail) {
+                try {
+                    fetch('/api/compile/{{ data.task_id }}/flash-log', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ event: event, detail: detail ? String(detail).slice(0, 1000) : null,
+                                               elapsed_ms: Math.round(performance.now()) }),
+                        keepalive: true,
+                    }).catch(() => {});
+                } catch (e) { /* 記録の失敗は無視する */ }
+            }
+            logFlash('page_view', '{{ data.board }}');
+
+            const installButton = document.querySelector('esp-web-install-button');
+            customElements.whenDefined('esp-web-install-button').then(() => {
+                setTimeout(() => {
+                    if (installButton.hasAttribute('install-unsupported')) {
+                        logFlash('unsupported_browser', 'WebSerial not supported');
+                    }
+                }, 0);
+            });
+            installButton.addEventListener('click', () => logFlash('install_click', '{{ data.board }}'));
+            document.getElementById('download-link').addEventListener('click', () => logFlash('download_click'));
+
+            // ESP Web Tools は書き込みの状態をイベントで知らせないため、
+            // 書き込みの画面（ewt-install-dialog）の内部の状態（_installState）を 0.5 秒ごとに見て、変わったときに記録する
+            const STATE_EVENTS = {
+                preparing: 'install_preparing', erasing: 'install_erasing', writing: 'install_writing',
+                finished: 'install_finished', error: 'install_error',
+            };
+            function watchDialog(dialog) {
+                logFlash('install_dialog');
+                let lastState = null;
+                const timer = setInterval(() => {
+                    const st = dialog._installState;
+                    if (!st || st.state === lastState) return;
+                    lastState = st.state;
+                    const event = STATE_EVENTS[st.state];
+                    if (!event) return;
+                    let detail = st.chipFamily || null;
+                    if (st.state === 'error') {
+                        detail = [st.message, st.details && st.details.error].filter(Boolean).join(' / ');
+                    }
+                    logFlash(event, detail);
+                }, 500);
+                dialog.addEventListener('closed', () => {
+                    clearInterval(timer);
+                    logFlash('install_closed', lastState);
+                }, { once: true });
+            }
+            new MutationObserver((mutations) => {
+                for (const m of mutations) {
+                    m.addedNodes.forEach((node) => {
+                        if (node.tagName === 'EWT-INSTALL-DIALOG') watchDialog(node);
+                    });
+                }
+            }).observe(document.body, { childList: true });
+        })();
+    </script>
 </body>
 </html>

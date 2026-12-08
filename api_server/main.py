@@ -7,6 +7,8 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.openapi.docs import get_swagger_ui_html, get_redoc_html
 from fastapi.openapi.utils import get_openapi
 from typing import Optional
+from pydantic import BaseModel
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from shared.database import SessionLocal, engine
 from shared import models
@@ -309,6 +311,7 @@ async def get_result_webusb(request: Request, task_id: str, db: Session = Depend
         return templates.TemplateResponse("error_template.html", {"request": request, "data": data})
 
     data = {"title": "Web USB転送",
+            "task_id": task_id,
             "file_url": _get_result_url(request.url._url, task_result.task_id),
             }
 
@@ -348,6 +351,60 @@ async def get_result_webserial(request: Request, task_id: str, board: str = "m5s
     }
 
     return templates.TemplateResponse("webserial_template.html", {"request": request, "data": data})
+
+
+# 書き込みページから送られる場面の名前。これ以外は受け付けない
+FLASH_LOG_EVENTS = {
+    # 共通
+    "page_view",            # 書き込みページを開いた
+    "unsupported_browser",  # ブラウザが WebUSB / WebSerial に対応していない
+    "download_click",       # ファイルのダウンロードを選んだ
+    # micro:bit（WebUSB）
+    "flash_click",          # 「WebUSBで書き込む」を押した
+    "device_selected",      # micro:bit を選んだ
+    "flash_start",          # 接続して書き込みを始めた
+    "flash_success",        # 書き込みが終わった
+    "flash_error",          # 書き込みに失敗した
+    "flash_cancel",         # デバイスの選択をやめた
+    # M5Stack（WebSerial、ESP Web Tools）
+    "install_click",        # 「デバイスに書き込む」を押した
+    "install_dialog",       # 接続して書き込みの画面が開いた
+    "install_preparing", "install_erasing", "install_writing",
+    "install_finished",     # 書き込みが終わった
+    "install_error",        # 書き込みに失敗した
+    "install_closed",       # 書き込みの画面を閉じた
+}
+FLASH_LOG_MAX_PER_TASK = 200
+
+
+class FlashLogIn(BaseModel):
+    event: str
+    detail: Optional[str] = None
+    elapsed_ms: Optional[int] = None
+
+
+@app.post("/api/compile/{task_id}/flash-log", status_code=204)
+async def post_flash_log(request: Request, task_id: str, payload: FlashLogIn, db: Session = Depends(get_db)):
+    """ デバイスへの書き込みの場面を記録する（書き込みページのブラウザから送られる）
+
+    Args: task_id (str): タスクID
+        payload: event（場面の名前）、detail（エラーの内容など）、elapsed_ms（ページを開いてからの経過時間）
+    """
+    if payload.event not in FLASH_LOG_EVENTS:
+        raise HTTPException(status_code=400, detail="unknown event")
+    if db.query(models.TaskResult.task_id).filter(models.TaskResult.task_id == task_id).first() is None:
+        raise HTTPException(status_code=404, detail="Result not found")
+    # 1 つのタスクに大量に送られても DB が膨らまないよう、上限を超えた分は捨てる
+    count = db.query(func.count(models.FlashLog.id)).filter(models.FlashLog.task_id == task_id).scalar()
+    if count >= FLASH_LOG_MAX_PER_TASK:
+        return Response(status_code=204)
+    elapsed = payload.elapsed_ms if payload.elapsed_ms is not None and 0 <= payload.elapsed_ms < 2**31 else None
+    db.add(models.FlashLog(task_id=task_id, event=payload.event,
+                           detail=(payload.detail or "")[:1000] or None,
+                           elapsed_ms=elapsed,
+                           user_agent=request.headers.get("user-agent", "")[:300]))
+    db.commit()
+    return Response(status_code=204)
 
 
 @app.get("/api/compile/{task_id}/firmware.bin")

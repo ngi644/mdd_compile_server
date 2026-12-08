@@ -301,6 +301,11 @@ curl -X 'GET' \
   -H 'accept: application/json'
 ```
 
+### 書き込みの記録
+
+書き込みページ（`/webusb`、`/webserial`）は，書き込みの開始・成功・失敗などの場面を `/api/compile/{task_id}/flash-log` に POST して記録します（DB の `flash_logs` テーブル）。
+受け付ける場面の名前と記録の見方は [docs/operations.md](docs/operations.md) の「12. 授業中の記録」を参照してください。
+
 ## アーキテクチャ
 
 ```

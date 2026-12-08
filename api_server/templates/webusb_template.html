@@ -109,6 +109,20 @@
             progressContainer.style.display = 'none';
         }
 
+        // 書き込みの場面をサーバーに記録する（失敗しても書き込みには影響させない）
+        function logFlash(event, detail) {
+            try {
+                fetch('/api/compile/{{ data.task_id }}/flash-log', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ event: event, detail: detail ? String(detail).slice(0, 1000) : null,
+                                           elapsed_ms: Math.round(performance.now()) }),
+                    keepalive: true,
+                }).catch(() => {});
+            } catch (e) { /* 記録の失敗は無視する */ }
+        }
+        logFlash('page_view');
+
         // WebUSBが利用可能かチェック
         const hasWebUSB = 'usb' in navigator;
 
@@ -125,6 +139,7 @@
                 <p><small>※ お使いのブラウザはWebUSBをサポートしていません。Chrome/Edgeをご利用ください。</small></p>
             `;
             document.getElementById('flash-btn').style.display = 'none';
+            logFlash('unsupported_browser', 'WebUSB not supported');
         } else {
             instructionsDiv.style.display = 'block';
         }
@@ -137,6 +152,7 @@
             const device = await navigator.usb.requestDevice({
                 filters: [{ vendorId: 0x0d28, productId: 0x0204 }]
             });
+            logFlash('device_selected', device.productName || null);
 
             setProgress(20);
             setStatus('接続中...');
@@ -155,6 +171,7 @@
             await target.connect();
             setProgress(30);
             setStatus('書き込み中...');
+            logFlash('flash_start');
 
             // HEXファイルをそのままUint8Arrayとして渡す（DAPLinkが内部でパース）
             const hexBytes = new Uint8Array(hexData);
@@ -171,10 +188,12 @@
 
             setProgress(100);
             setStatus('書き込み完了！ micro:bitが再起動します。', 'success');
+            logFlash('flash_success');
         }
 
         // 書き込みボタン
         document.getElementById('flash-btn').addEventListener('click', async () => {
+            logFlash('flash_click');
             try {
                 setStatus('HEXファイルを準備中...');
                 setProgress(10);
@@ -202,14 +221,17 @@
                 } else if (error.name === 'NotAllowedError') {
                     errorMessage = 'デバイスの選択がキャンセルされました。';
                     setStatus(errorMessage, '');
+                    logFlash('flash_cancel', error.name + ': ' + error.message);
                     return;
                 }
                 setStatus('エラー: ' + errorMessage, 'error');
+                logFlash('flash_error', (error.name || 'Error') + ': ' + error.message);
             }
         });
 
         // ダウンロードボタン
         document.getElementById('download-btn').addEventListener('click', () => {
+            logFlash('download_click');
             setStatus('ダウンロード開始... MICROBITドライブにコピーしてください。', 'success');
         });
     </script>
