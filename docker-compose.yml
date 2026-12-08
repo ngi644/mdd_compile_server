@@ -70,6 +70,23 @@ services:
       context: ./platformio_env
     command: ["/bin/bash", "-c", "tail -f /dev/null"]
 
+  # サーバーの状態（CPU、メモリ、ディスク、コンパイルの混み具合）を 1 秒ごとに
+  # ./logs/metrics/metrics-YYYY-MM-DD.csv に記録する（docs/operations.md を参照）
+  monitor:
+    restart: always
+    build:
+      context: ./monitor
+    environment:
+      <<: *db-env
+      METRICS_DISK: ${METRICS_DISK:-sda}
+      METRICS_RETENTION_DAYS: ${METRICS_RETENTION_DAYS:-90}
+    volumes:
+      - /proc:/host/proc:ro
+      - ./logs/metrics:/logs
+    depends_on:
+      - db
+      - redis
+
   redis:
     image: "redis:latest"
     restart: always

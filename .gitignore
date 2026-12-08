@@ -128,3 +128,6 @@ dmypy.json
 # Pyre type checker
 .pyre/
 .DS_Store
+
+# サーバーの状態の記録（monitor サービス）
+logs/
