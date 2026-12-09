@@ -19,16 +19,16 @@
 | サービス | 役割 |
 |---|---|
 | `api_server` | Web 画面と API（FastAPI）。nginx からの転送だけを受ける（`127.0.0.1:8000`） |
-| `compile_worker` | Celery のワーカー。依頼ごとにコンパイル用のコンテナを作り、結果を DB に保存する。同時に 16 件まで処理する |
+| `compile_worker` | Celery のワーカー。要求ごとにコンパイル用のコンテナを作り、結果を DB に保存する。同時に 16 件まで処理する |
 | `codal_env` | micro:bit 用のコンパイル環境のイメージ |
 | `platformio_env` | M5Stack 用のコンパイル環境のイメージ |
-| `redis` | API とワーカーの間で依頼を受け渡す。外部には公開しない |
+| `redis` | API とワーカーの間で要求を受け渡す。外部には公開しない |
 | `db` | コンパイル結果を保存する。PostgreSQL 15 |
 | `db-init` | 起動時にテーブルを作る（すでにあれば何もしない） |
 
 - 外部から接続できるのは、SSH（22）、HTTP（80）、HTTPS（443）だけにする。クラウドのファイアウォール（Azure なら NSG）でも、そのように制限する。
 - Redis と DB は Docker の内部ネットワークだけで使う。`docker-compose.yml` で `ports` を追加しないこと。
-- `codal_env` と `platformio_env` のコンテナは待機しているだけで、実際のコンパイルには使われない。ワーカーは、これらのイメージから依頼ごとに新しいコンテナを作る。
+- `codal_env` と `platformio_env` のコンテナは待機しているだけで、実際のコンパイルには使われない。ワーカーは、これらのイメージから要求ごとに新しいコンテナを作る。
 
 ## 2. 初めて設置するとき
 
@@ -77,9 +77,9 @@ docker compose up -d
 | `docker-compose.yml` だけ | なし（`up -d` だけで反映される） |
 | `init_db/` | なし。既存の DB には反映されないので、必要なら手で SQL を実行する |
 
-- **ワーカーの作り直しを忘れないこと。** 以前、ワーカーのイメージが古いままで、M5Stack の依頼がすべて `unregistered task` として捨てられていたことがある。
+- **ワーカーの作り直しを忘れないこと。** 以前、ワーカーのイメージが古いままで、M5Stack の要求がすべて `unregistered task` として捨てられていたことがある。
 - どこが変わったかは、`git pull` の前に `git diff --stat HEAD origin/main` で確認できる（先に `git fetch` を実行する）。
-- コンパイル中に `compile_worker` を作り直すと、処理中の依頼が失われる。作り直す前に、`docker ps` でコンパイル用のコンテナ（`codal_` や `platformio_` で始まる名前）がないことを確認する。
+- コンパイル中に `compile_worker` を作り直すと、処理中の要求が失われる。作り直す前に、`docker ps` でコンパイル用のコンテナ（`codal_` や `platformio_` で始まる名前）がないことを確認する。
 - 反映が終わったら、古いイメージとビルドキャッシュを削除してディスクを空ける。
 
   ```
@@ -166,7 +166,7 @@ docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB
 
 ## 8. テストの記録を消す
 
-動作確認でコンパイルを依頼すると、DB に記録が残る。テストのときは `user_id` に決まった値（例: `deploy-check`）を使い、終わったら消す。
+動作確認でコンパイルを要求すると、DB に記録が残る。テストのときは `user_id` に決まった値（例: `deploy-check`）を使い、終わったら消す。
 
 ```
 docker compose exec -T db sh -c \
