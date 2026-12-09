@@ -123,6 +123,14 @@
         }
         logFlash('page_view');
 
+        // 書き込みの段階（'' → 'select' → 'connect' → 'write'）。途中で離れたか、どこで失敗したかの判断に使う
+        let flashStage = '';
+        window.addEventListener('pagehide', () => {
+            if (flashStage === 'write') {
+                logFlash('flash_abandoned');
+            }
+        });
+
         // WebUSBが利用可能かチェック
         const hasWebUSB = 'usb' in navigator;
 
@@ -149,10 +157,12 @@
             setStatus('micro:bitを選択してください...');
 
             // micro:bitデバイスをリクエスト
+            flashStage = 'select';
             const device = await navigator.usb.requestDevice({
                 filters: [{ vendorId: 0x0d28, productId: 0x0204 }]
             });
             logFlash('device_selected', device.productName || null);
+            flashStage = 'connect';
 
             setProgress(20);
             setStatus('接続中...');
@@ -172,6 +182,7 @@
             setProgress(30);
             setStatus('書き込み中...');
             logFlash('flash_start');
+            flashStage = 'write';
 
             // HEXファイルをそのままUint8Arrayとして渡す（DAPLinkが内部でパース）
             const hexBytes = new Uint8Array(hexData);
@@ -187,6 +198,7 @@
             await target.disconnect();
 
             setProgress(100);
+            flashStage = '';
             setStatus('書き込み完了！ micro:bitが再起動します。', 'success');
             logFlash('flash_success');
         }
@@ -212,20 +224,28 @@
             } catch (error) {
                 console.error('エラー:', error);
                 hideProgress();
+                const stage = flashStage;
+                flashStage = '';
+                const detail = (error.name || 'Error') + ': ' + error.message;
 
-                let errorMessage = error.message;
-                if (error.name === 'NotFoundError') {
-                    errorMessage = 'micro:bitが見つかりません。接続を確認してください。';
-                } else if (error.name === 'SecurityError') {
-                    errorMessage = 'WebUSBのアクセスが拒否されました。';
-                } else if (error.name === 'NotAllowedError') {
-                    errorMessage = 'デバイスの選択がキャンセルされました。';
-                    setStatus(errorMessage, '');
-                    logFlash('flash_cancel', error.name + ': ' + error.message);
+                // デバイスを選ばずに選択の画面を閉じた（Chrome は NotFoundError を返す）
+                if (stage === 'select' && (error.name === 'NotFoundError' || error.name === 'NotAllowedError')) {
+                    setStatus('micro:bit が選ばれませんでした。つながっているか確かめて、もう一度押してください。', '');
+                    logFlash('flash_cancel', detail);
                     return;
                 }
+
+                let errorMessage;
+                if (stage === 'connect' || stage === 'write') {
+                    // 前の書き込みが途中で止まると、抜き差しするまで接続に失敗し続けることがある
+                    errorMessage = 'micro:bit の USB ケーブルを抜いて差し直してから、もう一度押してください。（' + error.message + '）';
+                } else if (error.name === 'SecurityError') {
+                    errorMessage = 'WebUSBのアクセスが拒否されました。';
+                } else {
+                    errorMessage = error.message;
+                }
                 setStatus('エラー: ' + errorMessage, 'error');
-                logFlash('flash_error', (error.name || 'Error') + ': ' + error.message);
+                logFlash('flash_error', detail);
             }
         });
 
