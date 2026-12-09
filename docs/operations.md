@@ -274,11 +274,14 @@ awk -F, 'NR == 1 || ($1 >= "YYYY-MM-DD 10:25:00" && $1 < "YYYY-MM-DD 10:27:00")'
 | `unsupported_browser` | ブラウザが WebUSB / WebSerial に対応していない |
 | `download_click` | ファイルのダウンロードを選んだ |
 | `flash_click` → `device_selected` → `flash_start` → `flash_success` | micro:bit：ボタンを押した → デバイスを選んだ → 書き込みを始めた → 終わった |
-| `flash_error` / `flash_cancel` | micro:bit：失敗した（`detail` にエラーの内容） / デバイスの選択をやめた |
+| `flash_error` | micro:bit：失敗した（`detail` にエラーの内容）。`flash_start` より前なら接続の段階、後なら書き込みの途中で失敗している |
+| `flash_cancel` | micro:bit：デバイスを選ばずに選択の画面を閉じた（micro:bit がつながっていないときも、こうなる） |
+| `flash_abandoned` | micro:bit：書き込みの途中でページを離れた（読み込み直し、閉じるなど）。届かないこともある |
 | `install_click` → `install_dialog` → `install_preparing` → `install_erasing` → `install_writing` → `install_finished` | M5Stack：ボタンを押した → 接続して書き込みの画面が開いた → 準備 → 消去 → 書き込み → 終わった |
 | `install_error` / `install_closed` | M5Stack：失敗した（`detail` にエラーの内容） / 書き込みの画面を閉じた |
 
 - `elapsed_ms` は、書き込みページを開いてからの経過時間（ミリ秒）。`created_at` はサーバーが受け取った時刻。
+- micro:bit で書き込みを途中でやめると、次の書き込みが接続の段階で `Bad response for ...` と失敗し続けることがある。USB ケーブルを抜き差しすると直る（書き込みページにもそう表示する）。
 - 1 つのタスクにつき 200 件までしか記録しない（それ以上は捨てる）。
 - M5Stack の書き込みは、ESP Web Tools の内部の状態を 0.5 秒ごとに見て記録している。ESP Web Tools の版（`webserial_template.html` で 10.5.2 に固定）を上げるときは、記録が取れているかを確かめること。
 

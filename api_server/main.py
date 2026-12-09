@@ -365,7 +365,8 @@ FLASH_LOG_EVENTS = {
     "flash_start",          # 接続して書き込みを始めた
     "flash_success",        # 書き込みが終わった
     "flash_error",          # 書き込みに失敗した
-    "flash_cancel",         # デバイスの選択をやめた
+    "flash_cancel",         # デバイスを選ばずに選択の画面を閉じた
+    "flash_abandoned",      # 書き込みの途中でページを離れた（読み込み直し・閉じる）
     # M5Stack（WebSerial、ESP Web Tools）
     "install_click",        # 「デバイスに書き込む」を押した
     "install_dialog",       # 接続して書き込みの画面が開いた
