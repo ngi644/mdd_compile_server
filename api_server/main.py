@@ -1,5 +1,5 @@
 from fastapi import FastAPI, Request, UploadFile, File, Depends, HTTPException, Form, Query
-from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
@@ -259,7 +259,7 @@ async def get_result(request: Request, task_id: str, db: Session = Depends(get_d
     """ タスクの実行結果を取得する
 
     Args: task_id (str): タスクID
-    Returns: StreamingResponse: HEX/BINファイル
+    Returns: Response: HEX/BINファイル
     """
     task_result = db.query(models.TaskResult).filter(models.TaskResult.task_id == task_id).first()
     data = {"title": "コンパイル中", }
@@ -267,18 +267,17 @@ async def get_result(request: Request, task_id: str, db: Session = Depends(get_d
         return templates.TemplateResponse("wait_template.html", {"request": request, "data": data})
     if task_result.result is not None:
         if task_result.result != b"":
-            result_bin = BytesIO(task_result.result)
-            result_bin.seek(0)
             # ファイルの種類を判断（HEXファイルは":"で始まるASCIIテキスト）
             is_hex = task_result.result[:1] == b':'
             if is_hex:
                 filename = "microbitv2.hex"
             else:
                 filename = "firmware.bin"
-            # StreamingResponseを使ってファイルをクライアントに提供
-            return StreamingResponse(result_bin, media_type="application/octet-stream",
-                                     headers={'Content-Disposition': f'attachment; filename="{filename}"' },
-                                     status_code=200)
+            # まとめて一度に返す（BytesIO を StreamingResponse に渡すと HEX の 1 行ごとに送ることになり、
+            # 約 0.9MB で 2 万回近くに分かれて 1.8 秒ほど CPU を使っていた）
+            return Response(content=task_result.result, media_type="application/octet-stream",
+                            headers={'Content-Disposition': f'attachment; filename="{filename}"'},
+                            status_code=200)
         else:
             # ファイルが空の場合は，エラー内容を返す
             data["title"] = "コンパイルエラー"
