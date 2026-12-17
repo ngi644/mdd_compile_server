@@ -209,7 +209,7 @@ docker compose exec -T db sh -c \
 | すべてのコンパイルが失敗する。ログに、イメージ `mdd_compile_server-...` が見つからないというエラー（`No such image` や `pull access denied`） | プロジェクト名が違う。`.env` の `COMPOSE_PROJECT_NAME` を確認してから、イメージを作り直す |
 | API やワーカーが起動しない。ログに `password authentication failed` | `.env` のパスワードと DB のパスワードが合っていない。「5. DB のパスワードを変える」の 2 以降を行う |
 | `docker compose` が `POSTGRES_PASSWORD を .env に設定してください` で止まる | `.env` がない。「2. 初めて設置するとき」の手順で作る |
-| `db` が起動しない。ログにデータディレクトリの互換性のエラー | PostgreSQL のイメージのバージョンを変えた。`postgres:15-bookworm` に戻す |
+| `db` が起動しない。ログにデータディレクトリの互換性のエラー | `.env` の `POSTGRES_VERSION` が、データボリュームを初期化したときの版と違う。`PG_VERSION` の値（`.env.example` を参照）に合わせる |
 | `codal_` や `platformio_` で始まるコンテナが残っている | コンパイルの途中で異常終了した。`docker rm -f <名前>` で消す |
 | ディスクがいっぱい | 「4. ディスクの容量」の `prune` を実行する |
 
